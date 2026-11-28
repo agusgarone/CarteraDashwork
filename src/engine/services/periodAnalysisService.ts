@@ -1,3 +1,4 @@
+import { monthlyFlowFxService, type MonthlyFlowFxReference } from '../../services/monthlyFlowFxService'
 import { valueExternalFlows, PendingExternalFlowFxError } from '../calculations/externalFlowValuation'
 import { transactionFxRepository, type StoredTransactionFx } from '../../repositories/transactionFxRepository'
 import { resolvePeriodSnapshots } from './periodSnapshots'
@@ -15,6 +16,7 @@ import { normalizeMonetary } from '../money'
 import type { PeriodBaseResult } from '../models/periodBaseResult'
 
 export interface PeriodAnalysisRepositories {
+  monthlyFx?: { getByPeriod(periodId: string): Promise<MonthlyFlowFxReference[]> }
   fxEnrichments?: { getByPeriod(periodId: EntityId): Promise<StoredTransactionFx[]> }
   periods: {
     getById(id: EntityId): Promise<PortfolioPeriod | null>
@@ -43,7 +45,7 @@ export function createPeriodAnalysisService(
 
       const openingValue = normalizeMonetary(opening.totalValue)
       const closingValue = normalizeMonetary(closing.totalValue)
-      const valuation = valueExternalFlows(transactions, closing.currency, await repositories.fxEnrichments?.getByPeriod(period.id))
+      const valuation = valueExternalFlows(transactions, closing.currency, await repositories.fxEnrichments?.getByPeriod(period.id), await repositories.monthlyFx?.getByPeriod(period.id))
       if (valuation.status === 'PENDING_EXTERNAL_FLOW_FX') throw new PendingExternalFlowFxError(valuation, openingValue, closingValue)
       const flows = aggregateExternalFlows(transactions, valuation.valuations)
       const investmentResult = calculateExpectedInvestmentResult({
@@ -71,4 +73,5 @@ export const periodAnalysisService = createPeriodAnalysisService({
   snapshots: snapshotRepository,
   transactions: transactionRepository,
   fxEnrichments: transactionFxRepository,
+  monthlyFx: monthlyFlowFxService,
 })

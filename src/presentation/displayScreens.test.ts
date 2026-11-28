@@ -115,3 +115,28 @@ describe('referencia seleccionada y USD no disponible en la pantalla', () => {
     expect(html).not.toContain('USD Infinity')
   })
 })
+describe('falta de FX documental visible en el resumen mensual', () => {
+  it.each([
+    { month: 3, label: 'Marzo 2026', type: 'WITHDRAWAL' as const, date: '2026-03-26', amount: '998.71', reference: 'Comprobante de Pago / 757231' },
+    { month: 6, label: 'Junio 2026', type: 'CONTRIBUTION' as const, date: '2026-06-01', amount: '15.00', reference: 'Recibo de Cobro / 1431444' },
+  ])('explica el flujo de $label y conserva los importes pendientes', flow => {
+    const previous = overview
+    try {
+      overview = { ...previous, period: { ...period, month: flow.month, label: flow.label },
+        metrics: { ...previous.metrics, contributions: null, withdrawals: null, netContributions: null, investmentResult: null, explainedResult: null, unexplainedDifference: null, reconciliationStatus: null, performanceAttribution: 'PENDING', positionAttribution: null },
+        periodReturn: null, resultBreakdown: null,
+        externalFlowValuation: { status: 'PENDING_EXTERNAL_FLOW_FX', baseCurrency: 'ARS', flows: [{ transactionId: 'flow', date: flow.date, type: flow.type, amount: flow.amount, currency: 'USD_MEP', reference: flow.reference, sourceDocumentId: 'document', reason: 'MISSING_FX' }] },
+        importStatus: { ...previous.importStatus, reconciliationStatus: null, unexplainedDifference: null, performanceAttribution: 'PENDING', positionAttribution: null },
+      }
+      const html = render(createElement(DashboardPage), ars)
+      expect(html).toContain(flow.reference)
+      expect(html).toContain(flow.amount + ' USD MEP')
+      expect(html.indexOf(flow.reference)).toBeLessThan(html.indexOf('Patrimonio actual'))
+      expect(html).toContain('Falta la valuación en pesos de aportes o retiros en moneda extranjera.')
+      expect(html).not.toContain('Caja reconciliada. La atribución')
+      expect(html).not.toContain('¿De dónde vino el resultado?')
+      expect(html.split(flow.reference)).toHaveLength(2)
+      expect(overview.metrics.investmentResult).toBeNull()
+    } finally { overview = previous }
+  })
+})

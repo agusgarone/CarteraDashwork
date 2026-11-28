@@ -1,3 +1,4 @@
+import { MonthlyFxEstimateNotice } from '@/components/dashboard/MonthlyFxEstimateNotice'
 import { ExternalFlowFxNotice } from '@/components/dashboard/ExternalFlowFxNotice'
 import { useEffect, useReducer, useRef } from 'react'
 import { AlertCircle, Check, FileText, Loader2 } from 'lucide-react'
@@ -233,6 +234,7 @@ function ImportResult({ result }: { result: ImportPeriodResultView }) {
         </li>
       </ul>
       {result.externalFlowValuation ? <ExternalFlowFxNotice valuation={result.externalFlowValuation} /> : null}
+      <MonthlyFxEstimateNotice valuations={result.estimatedExternalFlows} />
       {result.analysis ? (
         <dl className="mt-4 space-y-1 text-sm"><dt className="mb-2 text-xs text-muted-foreground">Valores originales de importación · ARS</dt>
           <div className="flex justify-between gap-4">

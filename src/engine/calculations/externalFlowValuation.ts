@@ -1,3 +1,4 @@
+import type { MonthlyFlowFxReference } from '../../services/monthlyFlowFxService'
 import Decimal from 'decimal.js'
 import type { CurrencyCode } from '../../domain/currency'
 import type { Transaction } from '../../domain/transaction'
@@ -19,10 +20,15 @@ export interface ExternalFlowBaseValuation {
   amountBase: string
   baseCurrency: CurrencyCode
   fxRate: string
-  fxKind: 'IDENTITY' | 'TRANSACTION' | StoredTransactionFx['fxKind']
+  fxKind:
+    | 'IDENTITY'
+    | 'TRANSACTION'
+    | 'MONTHLY_CLOSE_ESTIMATE'
+    | StoredTransactionFx['fxKind']
   provenance: {
     sourceDocumentId: string | null
     reference: string | null
+    monthlyReference?: MonthlyFlowFxReference
     enrichment?: StoredTransactionFx
   }
 }
@@ -61,11 +67,12 @@ export class PendingExternalFlowFxError extends AnalysisError {
   }
 }
 
-/** Rates are historical ARS per nominal unit. Display and snapshot FX are excluded. */
+/** Documentary FX takes precedence over an explicitly identified monthly estimate. */
 export function valueExternalFlows(
   transactions: readonly Transaction[],
   baseCurrency: CurrencyCode,
   enrichments: readonly StoredTransactionFx[] = [],
+  monthlyReferences: readonly MonthlyFlowFxReference[] = [],
 ):
   | { status: 'VALUED'; valuations: ExternalFlowBaseValuation[] }
   | PendingExternalFlowFx {
@@ -83,7 +90,19 @@ export function valueExternalFlows(
     const enrichment = enrichments.find(
       (row) => row.transactionId === transaction.id,
     )
-    const rate = sameCurrency ? '1' : (transaction.fxRate ?? enrichment?.fxRate)
+    const monthlyReference =
+      !sameCurrency && !transaction.fxRate && !enrichment
+        ? monthlyReferences.find(
+            (row) =>
+              row.periodId === transaction.periodId &&
+              row.month === transaction.date.slice(0, 7) &&
+              row.date.slice(0, 7) === row.month &&
+              row.currency === transaction.currency,
+          )
+        : undefined
+    const rate = sameCurrency
+      ? '1'
+      : (transaction.fxRate ?? enrichment?.fxRate ?? monthlyReference?.rate)
     let reason: PendingExternalFlow['reason'] | null = null
     if (!sameCurrency) {
       if (
@@ -92,6 +111,8 @@ export function valueExternalFlows(
       )
         reason = 'UNSUPPORTED_FX'
       else if (!rate) reason = 'MISSING_FX'
+      else if (monthlyReference && !monthlyReference.sourceDocumentId)
+        reason = 'MISSING_PROVENANCE'
       else if (
         transaction.fxRate === null &&
         enrichment &&
@@ -102,7 +123,8 @@ export function valueExternalFlows(
         reason = 'UNSUPPORTED_FX'
       else if (!(
         transaction.sourceDocumentId ||
-        (transaction.fxRate === null && enrichment?.sourceDocumentId)
+        (transaction.fxRate === null && enrichment?.sourceDocumentId) ||
+        monthlyReference?.sourceDocumentId
       ))
         reason = 'MISSING_PROVENANCE'
     }
@@ -140,17 +162,21 @@ export function valueExternalFlows(
       amountBase,
       baseCurrency,
       fxRate: rate,
-      fxKind: sameCurrency
-        ? 'IDENTITY'
-        : transaction.fxRate !== null
-          ? 'TRANSACTION'
-          : enrichment!.fxKind,
+      fxKind: monthlyReference
+        ? 'MONTHLY_CLOSE_ESTIMATE'
+        : sameCurrency
+          ? 'IDENTITY'
+          : transaction.fxRate !== null
+            ? 'TRANSACTION'
+            : enrichment!.fxKind,
       provenance: {
-        sourceDocumentId:
-          sameCurrency || transaction.fxRate !== null
+        sourceDocumentId: monthlyReference
+          ? monthlyReference.sourceDocumentId
+          : sameCurrency || transaction.fxRate !== null
             ? transaction.sourceDocumentId
             : enrichment!.sourceDocumentId,
         reference: transaction.sourceReference,
+        ...(monthlyReference ? { monthlyReference } : {}),
         ...(transaction.fxRate === null && !sameCurrency && enrichment
           ? { enrichment }
           : {}),

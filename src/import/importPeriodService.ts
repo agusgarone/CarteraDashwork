@@ -1,3 +1,4 @@
+import { createMonthlyFlowFxService } from '../services/monthlyFlowFxService'
 import { canonicalFundBrokerCode } from '../identity/fundDenominationAliases'
 import type { FundDenominationResolution } from '../identity/fundDenominationAliases'
 import { PendingExternalFlowFxError, type PendingExternalFlowFx } from '../engine/calculations/externalFlowValuation'
@@ -370,6 +371,7 @@ export function createImportPeriodService(options: ImportPeriodServiceOptions): 
   }
 
   async function ensureReconciliation(periodId: EntityId, analysis: PeriodPerformanceAnalysis): Promise<void> {
+    if (analysis.base.externalFlowValuations?.some(row => row.fxKind === 'MONTHLY_CLOSE_ESTIMATE')) return
     if (analysis.performance.attributionStatus === 'PENDING') return
     const explainedResult = analysis.performance.explainedResult
     const difference = analysis.performance.unexplainedDifference
@@ -577,7 +579,7 @@ async function analyzeFromDatabase(db: DatabaseClient, periodId: EntityId): Prom
   const fxEnrichments = createTransactionFxRepository(db)
   const service = createPerformanceAnalysisService({
     instruments: createInstrumentRepository(db),
-    analysis: createPeriodAnalysisService({ periods, snapshots, transactions, fxEnrichments: createTransactionFxRepository(db) }),
+    analysis: createPeriodAnalysisService({ periods, snapshots, transactions, fxEnrichments: createTransactionFxRepository(db), monthlyFx: createMonthlyFlowFxService({ periods, snapshots, documents: createDocumentRepository(db) }) }),
     periods,
     snapshots,
     transactions,

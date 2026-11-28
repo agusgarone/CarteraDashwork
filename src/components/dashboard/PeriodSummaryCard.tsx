@@ -24,6 +24,7 @@ export function PeriodSummaryCard({ overview }: { overview: PortfolioOverviewVie
     importStatus.performanceAttribution,
     importStatus.positionAttribution,
     formatMoney,
+    overview.externalFlowValuation,
   )
 
   return (

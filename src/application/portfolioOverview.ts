@@ -1,3 +1,5 @@
+import type { ExternalFlowBaseValuation } from '../engine/calculations/externalFlowValuation'
+import { createMonthlyFlowFxService } from '../services/monthlyFlowFxService'
 import { PendingExternalFlowFxError, type PendingExternalFlowFx } from '../engine/calculations/externalFlowValuation'
 import type { DatabaseClient } from '../database/client'
 import type { EntityId } from '../domain/common'
@@ -91,6 +93,7 @@ export interface OverviewImportDocument {
  * como si fuera el capital desde el inicio.
  */
 export interface PortfolioOverviewView {
+  estimatedExternalFlows?: ExternalFlowBaseValuation[]
   externalFlowValuation?: PendingExternalFlowFx
   period: {
     id: string
@@ -206,7 +209,7 @@ export async function loadPortfolioOverview(options: {
   const run = await reconciliations.getLatestByPeriod(selected.id)
   const performance = createPerformanceAnalysisService({
     instruments,
-    analysis: createPeriodAnalysisService({ periods, snapshots, transactions, fxEnrichments }),
+    analysis: createPeriodAnalysisService({ periods, snapshots, transactions, fxEnrichments, monthlyFx: createMonthlyFlowFxService({ periods, snapshots, documents: createDocumentRepository(db) }) }),
     periods,
     snapshots,
     transactions,
@@ -215,6 +218,7 @@ export async function loadPortfolioOverview(options: {
     fxEnrichments,
   })
 
+  let estimatedExternalFlows: ExternalFlowBaseValuation[] = []
   let externalFlowValuation: PendingExternalFlowFx | undefined
   let openingValue = run?.openingValue ?? null
   let contributions = run?.contributions ?? null
@@ -230,6 +234,7 @@ export async function loadPortfolioOverview(options: {
 
   try {
     const analysis = await performance.analyzePeriod(selected.id)
+    estimatedExternalFlows = analysis.base.externalFlowValuations?.filter(row => row.fxKind === 'MONTHLY_CLOSE_ESTIMATE') ?? []
     resultBreakdown = breakdownOf(analysis)
     periodReturn = {
       method: analysis.periodReturn.method,
@@ -241,7 +246,7 @@ export async function loadPortfolioOverview(options: {
       analysis.performance.attributionStatus === 'PENDING' && analysis.performance.partialExplainedResult !== null
         ? 'PARTIAL'
         : null
-    if (!run) {
+    if (!run || estimatedExternalFlows.length) {
       openingValue = analysis.base.openingValue
       contributions = analysis.base.contributions
       withdrawals = analysis.base.withdrawals
@@ -267,7 +272,8 @@ export async function loadPortfolioOverview(options: {
       console.error(error)
       if (!run) {
         try {
-          const base = await createPeriodAnalysisService({ periods, snapshots, transactions, fxEnrichments }).analyzePeriod(selected.id)
+          const base = await createPeriodAnalysisService({ periods, snapshots, transactions, fxEnrichments, monthlyFx: createMonthlyFlowFxService({ periods, snapshots, documents: createDocumentRepository(db) }) }).analyzePeriod(selected.id)
+          estimatedExternalFlows = base.externalFlowValuations?.filter(row => row.fxKind === 'MONTHLY_CLOSE_ESTIMATE') ?? []
           openingValue = base.openingValue
           contributions = base.contributions
           withdrawals = base.withdrawals
@@ -308,6 +314,7 @@ export async function loadPortfolioOverview(options: {
     .sort((left, right) => left.year - right.year || left.month - right.month)
 
   return {
+    ...(estimatedExternalFlows.length ? { estimatedExternalFlows } : {}),
     ...(externalFlowValuation ? { externalFlowValuation } : {}),
     period: {
       id: selected.id,

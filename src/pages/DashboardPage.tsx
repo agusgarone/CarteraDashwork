@@ -1,3 +1,5 @@
+import { MonthlyFxEstimateNotice } from '@/components/dashboard/MonthlyFxEstimateNotice'
+import { ExternalFlowFxNotice } from '@/components/dashboard/ExternalFlowFxNotice'
 import { useAnalysisRange } from '@/analysis/AnalysisRangeProvider'
 import { AnalysisRangeSelector } from '@/components/period/AnalysisRangeSelector'
 import { RangeDashboard } from '@/components/dashboard/RangeDashboard'
@@ -58,6 +60,8 @@ export function DashboardPage() {
       </header>
 
       <AnalysisRangeSelector />
+      {overview.externalFlowValuation ? <ExternalFlowFxNotice valuation={overview.externalFlowValuation} /> : null}
+      <MonthlyFxEstimateNotice valuations={overview.estimatedExternalFlows} />
       <MetricCards overview={overview} />
 
       <section className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_300px]">

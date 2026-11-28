@@ -1,3 +1,4 @@
+import type { ExternalFlowBaseValuation } from '../engine/calculations/externalFlowValuation'
 import type { FundDenominationResolution } from '../identity/fundDenominationAliases'
 import type { PendingExternalFlowFx } from '../engine/calculations/externalFlowValuation'
 import type { DatabaseClient } from '../database/client'
@@ -16,6 +17,7 @@ import { createSnapshotRepository } from '../repositories/snapshotRepository'
 import { createTransactionRepository } from '../repositories/transactionRepository'
 
 export interface ImportPeriodResultView {
+  estimatedExternalFlows?: ExternalFlowBaseValuation[]
   fundIdentityAliases?: FundDenominationResolution[]
   externalFlowValuation?: PendingExternalFlowFx
   outcome: 'created' | 'existing'
@@ -113,6 +115,7 @@ export async function importSelectedDocuments(options: {
       : null
 
   return {
+    ...(imported.analysis?.base.externalFlowValuations?.some(row => row.fxKind === 'MONTHLY_CLOSE_ESTIMATE') ? { estimatedExternalFlows: imported.analysis.base.externalFlowValuations.filter(row => row.fxKind === 'MONTHLY_CLOSE_ESTIMATE') } : {}),
     ...(imported.fundIdentityAliases ? { fundIdentityAliases: imported.fundIdentityAliases } : {}),
     ...(imported.externalFlowValuation ? { externalFlowValuation: imported.externalFlowValuation } : {}),
     outcome: imported.outcome === 'existing' ? 'existing' : 'created',

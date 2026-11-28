@@ -1,4 +1,3 @@
-import { ExternalFlowFxNotice } from '@/components/dashboard/ExternalFlowFxNotice'
 import { ArrowRight } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { SignedDecimal } from '@/components/shared/SignedDecimal'
@@ -8,6 +7,7 @@ import { CASH_LEDGER_RECONCILED_NOTE, PARTIAL_ATTRIBUTION_NOTE } from '@/applica
 import type { PortfolioOverviewView } from '@/application/portfolioOverview'
 
 export function PerformanceOrigin({ overview }: { overview: PortfolioOverviewView }) {
+  if (overview.externalFlowValuation) return null
   const breakdown = overview.resultBreakdown
   const pending = overview.metrics.unexplainedDifference
 
@@ -27,7 +27,7 @@ export function PerformanceOrigin({ overview }: { overview: PortfolioOverviewVie
           </Link>
         </Button>
       </div>
-      {overview.externalFlowValuation ? <ExternalFlowFxNotice valuation={overview.externalFlowValuation} /> : breakdown ? (
+      {breakdown ? (
         <div className="grid gap-4 lg:grid-cols-3">
           <Card>
             <CardContent>

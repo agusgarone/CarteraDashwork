@@ -23,6 +23,7 @@ export function MetricCards({ overview }: { overview: PortfolioOverviewView }) {
     metrics.performanceAttribution,
     metrics.positionAttribution,
     formatMoney,
+    overview.externalFlowValuation,
   )
 
   return (

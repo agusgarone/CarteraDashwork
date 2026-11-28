@@ -1,3 +1,4 @@
+import { monthlyFlowFxService, type MonthlyFlowFxReference } from '../services/monthlyFlowFxService'
 import { valueExternalFlows, type PendingExternalFlowFx } from '../engine/calculations/externalFlowValuation'
 import { transactionFxRepository, type StoredTransactionFx } from '../repositories/transactionFxRepository'
 import type { PortfolioPeriod } from '../domain/period'
@@ -48,6 +49,7 @@ export type RangeAnalysisResult = RangeAnalysisAvailable
   | { status: 'UNAVAILABLE'; reason: string; message?: string; externalFlowValuation?: PendingExternalFlowFx }
 
 export interface RangeAnalysisDependencies {
+  monthlyFx?: { getByPeriod(periodId: string): Promise<MonthlyFlowFxReference[]> }
   fxEnrichments?: { getByPeriod(periodId: string): Promise<StoredTransactionFx[]> }
   periods: Pick<PeriodRepository, 'getById' | 'getByPortfolio'>
   snapshots: Pick<SnapshotRepository, 'getLatestBefore' | 'getLatestByPeriod' | 'getPositions'>
@@ -94,7 +96,8 @@ export function createRangeAnalysisService(dependencies: RangeAnalysisDependenci
       }
       const transactions = [...uniqueTransactions.values()]
       const fxRows = (await Promise.all(included.map(period => dependencies.fxEnrichments?.getByPeriod(period.id) ?? []))).flat()
-      const valuation = valueExternalFlows(transactions, closing.currency, fxRows)
+      const monthlyReferences = (await Promise.all(included.map(period => dependencies.monthlyFx?.getByPeriod(period.id) ?? []))).flat()
+      const valuation = valueExternalFlows(transactions, closing.currency, fxRows, monthlyReferences)
       if (valuation.status === 'PENDING_EXTERNAL_FLOW_FX') return { status: 'UNAVAILABLE', reason: valuation.status, message: 'Falta una valuación documental para aportes o retiros en moneda extranjera.', externalFlowValuation: valuation }
       const flows = aggregateExternalFlows(transactions, valuation.valuations)
       const openingValue = normalizeMonetary(opening.totalValue)
@@ -129,5 +132,6 @@ export function createRangeAnalysisService(dependencies: RangeAnalysisDependenci
 export const rangeAnalysisService = createRangeAnalysisService({
   periods: periodRepository, snapshots: snapshotRepository, transactions: transactionRepository,
   fxEnrichments: transactionFxRepository,
+  monthlyFx: monthlyFlowFxService,
   corporateActions: corporateActionRepository, getUsdReference: getPeriodUsdMepReference,
 })

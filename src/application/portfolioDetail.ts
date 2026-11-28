@@ -1,3 +1,5 @@
+import { createDocumentRepository } from '../repositories/documentRepository'
+import { createMonthlyFlowFxService } from '../services/monthlyFlowFxService'
 import { PendingExternalFlowFxError, type PendingExternalFlowFx } from '../engine/calculations/externalFlowValuation'
 import type { DatabaseClient } from '../database/client'
 import type { CorporateAction, CorporateActionType } from '../domain/corporateAction'
@@ -203,7 +205,7 @@ export async function loadPortfolioDetail(options: {
 
   const performance = createPerformanceAnalysisService({
     instruments,
-    analysis: createPeriodAnalysisService({ periods, snapshots, transactions, fxEnrichments }),
+    analysis: createPeriodAnalysisService({ periods, snapshots, transactions, fxEnrichments, monthlyFx: createMonthlyFlowFxService({ periods, snapshots, documents: createDocumentRepository(db) }) }),
     periods,
     snapshots,
     transactions,

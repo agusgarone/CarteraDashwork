@@ -1,3 +1,4 @@
+import { MonthlyFxEstimateNotice } from '@/components/dashboard/MonthlyFxEstimateNotice'
 import { ExternalFlowFxNotice } from './ExternalFlowFxNotice'
 import type { ReactNode } from 'react'
 import type { RangeAnalysisResult } from '@/analysis/rangeAnalysisService'
@@ -23,7 +24,7 @@ export function RangeDashboard({ result, loading, error, controls }: { result: R
       ['Flujo externo neto', display.signed(base.netContributions)], ['Resultado de inversiones', display.signed(base.investmentResult)],
       ['Rendimiento Modified Dietz', periodReturn.status === 'CALCULATED' ? formatReturnPercent(periodReturn.returnDecimal) : 'No disponible: capital ponderado no positivo'],
     ]
-    content = <>
+    content = <><MonthlyFxEstimateNotice valuations={base.externalFlowValuations} />
       <div><h2 className="text-xl font-semibold">{rangePeriodLabel(result.periods[0]!)} → {rangePeriodLabel(result.periods[result.periods.length - 1]!)}</h2>
         <p className="mt-1 text-sm text-muted-foreground">{result.openingSnapshot.date} → {result.closingSnapshot.date} · {result.durationDays} días · {result.periods.length} períodos</p></div>
       <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">{metrics.map(([label, value]) => <Card key={label}><CardContent className="space-y-2 py-5"><p className="text-sm text-muted-foreground">{label}</p><p className="text-2xl font-semibold tabular-nums">{value}</p></CardContent></Card>)}</section>

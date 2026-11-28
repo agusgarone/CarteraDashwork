@@ -1,3 +1,6 @@
+import { createMonthlyFlowFxService } from '../services/monthlyFlowFxService'
+import { createDocumentRepository } from '../repositories/documentRepository'
+import { createRangeAnalysisService } from '../analysis/rangeAnalysisService'
 import type { ImportPeriodResultView } from '../application/importPeriodApplication'
 import { PendingExternalFlowFxError } from '../engine/calculations/externalFlowValuation'
 import { loadPortfolioOverview } from '../application/portfolioOverview'
@@ -198,13 +201,8 @@ describe('segunda cartera real con FCI intrames', () => {
           const beforeMonth = await counts(database.client)
           const result = await importSelectedDocuments({ ...base, paths })
           expect(result.outcome).toBe('created')
-          if (month === 'marzo') {
-            expect(result.externalFlowValuation?.status).toBe(
-              'PENDING_EXTERNAL_FLOW_FX',
-            )
-            expect(result.cashLedgerReconciled).toBe(true)
-            expect(result.periodReturnLabel).toBeNull()
-          }
+          if (month === 'marzo' || month === 'junio')
+            await verifyEstimatedFlow(database.client, result)
           console.log(
             'SECOND_ACCOUNT',
             excel,
@@ -419,7 +417,7 @@ describe('segunda cartera real con FCI intrames', () => {
     }
   }, 120000)
 
-  it('marzo queda pendiente de FX documental con caja nominal reconciliada', async (context) => {
+  it('marzo utiliza el cierre mensual estimado y conserva su movimiento nominal', async (context) => {
     if (!existsSync(root))
       return context.skip('Faltan documentos privados de la segunda cartera')
     const database = openMemoryDatabase()
@@ -437,43 +435,7 @@ describe('segunda cartera real con FCI intrames', () => {
         })
         periodId = result.period.id
         if (month === 'marzo') {
-          expect(result.analysis).toBeNull()
-          expect(result.cashLedgerReconciled).toBe(true)
-          expect(result.externalFlowValuation).toMatchObject({
-            status: 'PENDING_EXTERNAL_FLOW_FX',
-            flows: [
-              {
-                amount: '998.71',
-                currency: 'USD_MEP',
-                date: '2026-03-26',
-                type: 'WITHDRAWAL',
-              },
-            ],
-          })
-          const view = await loadPortfolioOverview({
-            db: database.client,
-            periodId,
-          })
-          expect(view).toMatchObject({
-            externalFlowValuation: { status: 'PENDING_EXTERNAL_FLOW_FX' },
-            metrics: {
-              openingPortfolioValue: '24522739.00',
-              currentPortfolioValue: '23198792',
-              investmentResult: null,
-              withdrawals: null,
-              performanceAttribution: 'PENDING',
-            },
-            periodReturn: null,
-          })
-          expect(result.periodReturnLabel).toBeNull()
-          console.log(
-            'MARCH_PENDING_VIEW',
-            JSON.stringify({
-              metrics: view?.metrics,
-              periodReturn: view?.periodReturn,
-              externalFlowValuation: view?.externalFlowValuation,
-            }),
-          )
+          await verifyEstimatedFlow(database.client, result)
         }
       }
       const externalFlows = await database.client.select(
@@ -502,3 +464,111 @@ describe('segunda cartera real con FCI intrames', () => {
     }
   }, 120000)
 })
+
+async function verifyEstimatedFlow(
+  db: ReturnType<typeof openMemoryDatabase>['client'],
+  result: ImportPeriodResultView,
+) {
+  expect(result.externalFlowValuation).toBeUndefined()
+  expect(result.cashLedgerReconciled).toBe(true)
+  expect(result.analysis).not.toBeNull()
+  expect(result.periodReturnLabel).not.toBeNull()
+  expect(result.estimatedExternalFlows).toHaveLength(1)
+  const estimate = result.estimatedExternalFlows![0]!
+  const snapshots = createSnapshotRepository(db)
+  const closing = await snapshots.getLatestByPeriod(result.period.id)
+  const balances = await snapshots.getCashBalances(closing!.id)
+  const rate = balances.find((row) => row.currency === 'USD_MEP')!.fxRate!
+  const expected = new Decimal(
+    result.period.month === 3 ? '998.71' : '15',
+  ).times(rate)
+  expect(estimate.fxKind).toBe('MONTHLY_CLOSE_ESTIMATE')
+  expect(estimate.fxRate).toBe(rate)
+  expect(new Decimal(estimate.amountBase).eq(expected)).toBe(true)
+  expect(estimate.provenance.monthlyReference).toMatchObject({
+    periodId: result.period.id,
+    month: '2026-' + String(result.period.month).padStart(2, '0'),
+    date: closing!.date,
+    snapshotId: closing!.id,
+  })
+  const before = await db.select('SELECT * FROM transactions WHERE id = $1', [
+    estimate.transactionId,
+  ])
+  const view = await loadPortfolioOverview({ db, periodId: result.period.id })
+  expect(view?.periodReturn?.status).toBe('CALCULATED')
+  expect(view?.metrics.investmentResult).not.toBeNull()
+  expect(view?.estimatedExternalFlows).toEqual(result.estimatedExternalFlows)
+  expect(
+    await db.select('SELECT * FROM transactions WHERE id = $1', [
+      estimate.transactionId,
+    ]),
+  ).toEqual(before)
+  console.log(
+    'MONTHLY_FLOW_ESTIMATE',
+    JSON.stringify({
+      month: result.period.month,
+      estimate,
+      metrics: view?.metrics,
+      periodReturn: view?.periodReturn,
+    }),
+  )
+}
+
+it('el rango usa las cotizaciones individuales de marzo y junio', async (context) => {
+  if (!existsSync(root)) return context.skip('Faltan los documentos privados')
+  const database = openMemoryDatabase()
+  try {
+    const appDataDir = await mkdtemp(path.join(tmpdir(), 'monthly-flow-range-'))
+    for (const month of months)
+      await importSelectedDocuments({
+        db: database.client,
+        appDataDir,
+        files: createNodeImportFiles(),
+        paths: await pathsFor(month, false),
+      })
+    const periods = createPeriodRepository(database.client)
+    const snapshots = createSnapshotRepository(database.client)
+    const rangeService = createRangeAnalysisService({
+      periods,
+      snapshots,
+      transactions: createTransactionRepository(database.client),
+      corporateActions: createCorporateActionRepository(database.client),
+      monthlyFx: createMonthlyFlowFxService({
+        periods,
+        snapshots,
+        documents: createDocumentRepository(database.client),
+      }),
+      fxEnrichments: createTransactionFxRepository(database.client),
+      getUsdReference: async (periodId) => ({
+        status: 'UNAVAILABLE',
+        periodId,
+        currency: 'USD_MEP',
+        reason: 'MISSING_USD_MEP_BALANCE',
+      }),
+    })
+    const included = (await periods.getByPortfolio('1'))
+      .filter((row) => row.status === 'COMPLETE')
+      .sort((a, b) => a.month - b.month)
+    const result = await rangeService.analyzeRange({
+      startPeriodId: included[0]!.id,
+      endPeriodId: included.at(-1)!.id,
+    })
+    expect(result.status).toBe('AVAILABLE')
+    if (result.status === 'AVAILABLE') {
+      const estimated =
+        result.base.externalFlowValuations?.filter(
+          (row) => row.fxKind === 'MONTHLY_CLOSE_ESTIMATE',
+        ) ?? []
+      expect(
+        estimated.map((row) => row.provenance.monthlyReference?.month).sort(),
+      ).toEqual(['2026-03', '2026-06'])
+      for (const flow of estimated)
+        expect(flow.provenance.monthlyReference?.month).toBe(
+          flow.date.slice(0, 7),
+        )
+      expect(result.periodReturn.status).toBe('CALCULATED')
+    }
+  } finally {
+    database.close()
+  }
+}, 120000)
